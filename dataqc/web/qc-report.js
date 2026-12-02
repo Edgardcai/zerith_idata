@@ -32,3 +32,17 @@ window.QCReport=(()=>{
   render();if(!dialog.open)dialog.showModal();dialog.querySelector('.qc-report-close').focus({preventScroll:true});
  },close};
 })();
+
+// Apply the updated recording panel to pages rendered before the next service restart.
+(() => {
+  function updateRecordingPanel() {
+    const card = document.getElementById('qcAllRecordings')?.closest('section');
+    if (location.pathname !== '/' || !card) return;
+    for (const p of card.querySelectorAll('p')) {
+      if (p.textContent.startsWith('递归处理所有分组') || p.textContent.startsWith('联合处理会复用质检报告')) p.remove();
+    }
+    if (card !== card.parentElement.lastElementChild) card.parentElement.append(card);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', updateRecordingPanel, { once: true });
+  else updateRecordingPanel();
+})();

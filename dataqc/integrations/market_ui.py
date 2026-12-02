@@ -15,6 +15,8 @@ def build_page(original):
     html = html.replace('<h1>数据质检工作台</h1>', '<h1>商超全流程质检</h1>')
     html = html.replace('① 采集数据质检与转换', '① 商超全流程质检与转换')
     html = html.replace('href="/market/" class="server-pill">商超全流程质检', 'href="/" class="server-pill">返回原质检页')
+    # The market workbench has its own directory actions next to the HDF5 controls.
+    html = re.sub(r'<section class="action-card" aria-label="全部推理记录">.*?</section>', '', html, count=1, flags=re.S)
     if 'id="qcAllRecordings"' not in html:
         html = html.replace('      <section class="action-card hdf5-actions"', '<section class="action-card"><h3>全部商超记录</h3><div class="actions"><button id="qcAllRecordings" class="primary">一键质检全部商超记录</button><button id="qcAllToLerobot" class="primary">全部质检并转 LeRobot</button><button id="viewAllRecordingReports">查看全部报告</button></div></section>      <section class="action-card hdf5-actions"')
     html = html.replace('lerobot-stage-split-control hidden', 'lerobot-stage-split-control')

@@ -164,6 +164,9 @@ def integrate(app):
     from .sku_visualization import integrate_sku
     integrate_sku(app)
 
+    from .recording_tree import integrate_recording_tree
+    integrate_recording_tree(app)
+
     from .replay_stages import integrate_stages
     integrate_stages(app)
 

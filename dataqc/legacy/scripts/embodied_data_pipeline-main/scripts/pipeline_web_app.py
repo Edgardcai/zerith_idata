@@ -6916,6 +6916,10 @@ class Handler(BaseHTTPRequestHandler):
                         [sync_manual_failures_step(cfg), qc_command(cfg)],
                         cfg,
                     )
+                elif stage == "qc_lerobot":
+                    from integrations.recording_conversion import combined_step
+                    job = create_pipeline_job("全部质检并转 LeRobot", [combined_step(sys.modules[__name__], cfg)], cfg,
+                        metadata={"resource_keys": [f"lerobot:{cfg['lerobot_root'] / cfg['repo_id']}"]})
                 elif stage == "repair":
                     names = selected_episode_names(payload)
                     job = create_pipeline_job(
@@ -9406,7 +9410,7 @@ HTML = r"""<!doctype html>
     let latestStatusRequestId = 0;
     const MAX_CLIENT_LOG_LINES = 1000;
     const CUSTOM_DATASET_VALUE = "__custom_dataset__";
-    const HDF5_STAGES = new Set(["qc", "repair", "optimize_hdf5", "delete", "delete_grade_c_qc", "delete_failed_qc", "renumber", "lerobot", "split_lerobot_stages", "replay"]);
+    const HDF5_STAGES = new Set(["qc", "qc_lerobot", "repair", "optimize_hdf5", "delete", "delete_grade_c_qc", "delete_failed_qc", "renumber", "lerobot", "split_lerobot_stages", "replay"]);
     const MCAP_STAGES = new Set(["convert", "convert_qc"]);
     const PATH_HISTORY_FIELDS = ["mcapParentPath", "mcapPath", "hdf5Root", "qcRoot", "lerobotRoot"];
     const AUTO_RESTORE_PATH_FIELDS = new Set([]);

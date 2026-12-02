@@ -14,7 +14,8 @@ def direct_entries(app, cfg):
     entries = []
     for source in app.lerobot_source_episode_entries(cfg["hdf5_root"]):
         row = by_id.get(source["episode_id"], {})
-        grade = (app.normalise_quality_grade(row.get("manual_quality_grade")) or
+        grade = (app.normalise_quality_grade(row.get("recording_grade")) or
+                 app.normalise_quality_grade(row.get("manual_quality_grade")) or
                  app.normalise_quality_grade(row.get("quality_grade")) or "UNRATED")
         entries.append(dict(source, quality_grade=grade))
     return entries
@@ -49,8 +50,8 @@ def post_qc_step(app, cfg):
     return check
 
 
-def convert_step(app,cfg):
-    entries=direct_entries(app,cfg)
+def convert_step(app,cfg,*,entries=None,source_qc_report=None,excluded=None):
+    entries=direct_entries(app,cfg) if entries is None else entries
     def convert(job):
         threshold=app.stationary_threshold_for_cfg(cfg)
         def progress(text):
@@ -78,16 +79,17 @@ def convert_step(app,cfg):
             built=read_json(result_path)
         else:
             built=build(request,progress)
-        outputs=[];skipped=[]
+        outputs=[];skipped=list(excluded or [])
         for group in built:
             grade=group['grade'];values=group['values'];result=group['result']
             skipped.extend(dict(issue,grade=grade) for issue in result.get('skipped',[]))
             if not result.get('path'):continue
             output=outputs_by_grade[grade];temporary=Path(temporary_by_grade[grade])
-            progress('发布 '+grade+' · 直接转换，未执行质检')
+            progress('发布 '+grade+(' · 源数据已质检，保留原始帧' if source_qc_report else ' · 直接转换，未执行质检'))
             # Keep the old source-name / quality / task mapping visible to old tools.
             mapping=read_json(temporary/'meta/episode_name_mapping.json')
             mapping.update(quality_grade=grade,repo_id=app.lerobot_grade_repo_id(cfg,grade),quality_check="not_run",data_dir=str(cfg["hdf5_root"]))
+            if source_qc_report:mapping.update(source_quality_check='completed',source_qc_report=str(source_qc_report))
             for item,value in zip(mapping['episodes'],values):
                 e=value['entry'];item.update(quality_grade=grade,hdf5_episode_name=e['episode_id'],source_episode_name=e['episode_id'],hdf5_episode_dir=str(e['episode_dir']),hdf5_file=str(e['hdf5_file']))
             write_json(temporary/'meta/episode_name_mapping.json',mapping)
@@ -98,16 +100,21 @@ def convert_step(app,cfg):
                 if backup.exists():backup.rename(output)
                 raise
             result['path']=str(output);result['batch_report']=str(output/'batch_report.json');outputs.append(result)
-            progress(f'{grade}：{len(values)} 条，转换完成（未质检） · {output}')
+            progress(f'{grade}：{len(values)} 条，转换完成 · {output}')
 
         if not built:progress('没有可转换的 HDF5 数据。')
-        report=dict(outputs=outputs,attempted=len(entries),completed=sum(r['episodes'] for r in outputs),
+        report=dict(outputs=outputs,attempted=len(entries)+len(excluded or []),completed=sum(r['episodes'] for r in outputs),
                     failed=len(skipped),skipped=skipped,quality_check="not_run")
+        if source_qc_report:
+            report.update(source_qc_report=str(source_qc_report),source_quality_check='completed')
+            write_json(Path(source_qc_report)/'conversion_report.json',report)
+            write_json(Path(cfg['lerobot_root'])/cfg['repo_id']/'conversion_report.json',report)
         write_json(config.VAR/'manual-last-export.json',report)
         progress(f"转换结果：成功 {report['completed']} 条，未完成 {report['failed']} 条；清单：{config.VAR/'manual-last-export.json'}")
         for issue in skipped:progress(f"未完成 {issue.get('episode')}：{issue['error']}")
         if skipped:job['label']=f"LeRobot 转换部分完成：成功 {report['completed']}，未完成 {report['failed']}"
-        if entries and not outputs:raise ValueError('没有转换成功的数据，请查看未完成清单')
+        if (entries or excluded) and not outputs:raise ValueError('没有转换成功的数据，请查看未完成清单')
+        return report
     convert_impl=convert
     def convert(job):
         from dataqc.video_encoding import video_encoding, selected_encoder

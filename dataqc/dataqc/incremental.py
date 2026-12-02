@@ -19,8 +19,9 @@ def policy(cfg):
 
 def completed_report(cache,cfg):
     if cfg.get('qc_force'):return None
-    report=read_json(Path(cache)/'manual_report.json')
-    if not report or report.get('inspection_policy')!=policy(cfg):return None
+    try:report=read_json(Path(cache)/'manual_report.json')
+    except (OSError,ValueError):return None
+    if not isinstance(report,dict) or report.get('inspection_policy')!=policy(cfg):return None
     if report.get('execution')=='incomplete':return None
     visual=report.get('visual') or {}
     if visual.get('errors') or visual.get('error'):return None
@@ -69,6 +70,7 @@ def reuse_cli(source,out,profile,args):
     write_json(out/'manifest.json',manifest)
     write_json(out/'qc_report.json',reused(report))
     result=dict(saved,input=str(source),output=str(out),execution='cached')
+    write_json(cache/'cli_result.json',result)
     print('复用完整质检结果 · '+root.name,flush=True)
     return result
 

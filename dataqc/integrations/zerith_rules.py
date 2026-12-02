@@ -62,7 +62,14 @@ def settings_for_profile(profile):
 
 def manual_cache(root,cfg):
     signature=hashlib.sha256(json.dumps(dict(root=str(root),source=fingerprint(root),rules=RULE_VERSION,stationary=cfg['stationary_frames']),sort_keys=True).encode()).hexdigest()
-    cache=config.VAR/'manual'/signature
+    from dataqc.recording_tree import report_home
+    home=report_home(root)
+    previous=config.VAR/'manual'/signature
+    cache=home/'cache'/signature if home is not None else previous
+    if cache != previous and not cache.exists() and previous.is_dir():
+        # Carry forward existing QC/model results when adopting portable storage.
+        import shutil
+        shutil.copytree(previous,cache,dirs_exist_ok=True)
     cache.mkdir(parents=True,exist_ok=True)
     return cache
 

@@ -116,6 +116,7 @@ def main() -> int:
             "Supported web-console levels: 20, 40, or 60 frames."
         ),
     )
+    parser.add_argument("--recursive", action="store_true", help="Recursively inspect recording groups, excluding hidden/partial directories")
     args = parser.parse_args()
     if args.compact:
         args.artifact_mode = "compact"
@@ -124,7 +125,7 @@ def main() -> int:
     profile = _profile_with_cli_overrides(load_profile(args.profile), args)
     input_path = Path(args.input).expanduser().resolve()
     out_path = Path(args.output).expanduser().resolve()
-    episode_inputs, batch_mode = _discover_episode_inputs(input_path)
+    episode_inputs, batch_mode = _discover_episode_inputs(input_path, recursive=args.recursive)
 
     if batch_mode:
         return _run_batch(args, profile, input_path, out_path, episode_inputs)
@@ -281,11 +282,18 @@ def _process_episode_worker(payload: tuple[int, int, str, str, dict[str, Any]]) 
     return idx, result
 
 
-def _discover_episode_inputs(input_path: Path) -> tuple[list[Path], bool]:
+def _discover_episode_inputs(input_path: Path, recursive: bool = False) -> tuple[list[Path], bool]:
     if not input_path.exists():
         raise FileNotFoundError(input_path)
     if input_path.is_file() or _looks_like_episode_dir(input_path):
         return [input_path], False
+
+    if recursive:
+        from dataqc.recording_tree import recordings
+        inputs = recordings(input_path)
+        if not inputs:
+            raise ValueError(f'未发现已保存的录制片段: {input_path}')
+        return inputs, True
 
     episode_inputs = [
         child
@@ -547,12 +555,18 @@ def _run_batch_after_prepare(
     out_root: Path,
     episode_inputs: list[Path],
 ) -> int:
+    def output_name(path):
+        if getattr(args, 'recursive', False):
+            from dataqc.recording_tree import relative_id
+            return relative_id(input_root, path)
+        return _episode_output_name(path)
+
     out_root.mkdir(parents=True, exist_ok=True)
     results: list[dict[str, Any]] = []
     manual_failures = _load_manual_failure_map(args.manual_failure_json)
     if int(args.num_workers) <= 1 or len(episode_inputs) <= 1:
         for idx, episode_input in enumerate(episode_inputs, start=1):
-            out_dir = out_root / _episode_output_name(episode_input)
+            out_dir = out_root / output_name(episode_input)
             print(
                 f"[{idx}/{len(episode_inputs)}] {episode_input} -> {out_dir}",
                 file=sys.stderr,
@@ -595,7 +609,7 @@ def _run_batch_after_prepare(
         futures = []
         with ProcessPoolExecutor(max_workers=max_workers) as pool:
             for idx, episode_input in enumerate(episode_inputs, start=1):
-                out_dir = out_root / _episode_output_name(episode_input)
+                out_dir = out_root / output_name(episode_input)
                 manual = _manual_failure_for_episode_input(episode_input, manual_failures)
                 if manual and manual.get("is_failure"):
                     reason = str(manual.get("reason_label") or "").strip() or "人工标注采集失败"
@@ -630,7 +644,7 @@ def _run_batch_after_prepare(
             for idx, episode_input in enumerate(episode_inputs, start=1):
                 if idx in completed:
                     continue
-                out_dir = out_root / _episode_output_name(episode_input)
+                out_dir = out_root / output_name(episode_input)
                 results.append(
                     {
                         "ok": False,
@@ -642,6 +656,9 @@ def _run_batch_after_prepare(
                     }
                 )
 
+    if getattr(args, 'recursive', False):
+        for result in results:
+            result['episode_id'] = output_name(Path(result['input']))
     summary = _batch_summary(profile, input_root, out_root, results)
     _write_json(out_root / "batch_summary.json", summary)
     _write_batch_summary_table(out_root / "batch_summary.md", summary)
